@@ -14,12 +14,19 @@ function CreateAccount() {
 
   const handleContinue = () => {
     if (!username || !contact || !password || !gender) {
-      setError('Ellaa fields-um fill pannunga')
+      setError('Please fill in all fields')
       return
     }
     setError('')
-        localStorage.setItem('cc_user', JSON.stringify({ username, contact, gender }))
-    navigate('/connect')
+    localStorage.setItem('cc_user', JSON.stringify({ username, contact, gender }))
+
+    const invite = localStorage.getItem('cc_invite')
+    if (invite) {
+      localStorage.removeItem('cc_invite')
+      navigate('/chat', { state: { partner: invite } })
+    } else {
+      navigate('/connect')
+    }
   }
 
   const inputClass =

@@ -46,7 +46,7 @@ function Connect() {
   }
 
   const shareInvite = async () => {
-    const link = `${window.location.origin}/`
+      const link = `${window.location.origin}/invite?from=${encodeURIComponent(myName)}`
     const msg = `${myName} invited you to Couple Connect, a private space just for two. Join here: ${link}`
     try {
       if (navigator.share) {

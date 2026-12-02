@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FcGoogle } from 'react-icons/fc'
 import { FiEye, FiEyeOff } from 'react-icons/fi'
+import { api } from '../services/api'
 
 function CreateAccount() {
   const navigate = useNavigate()
@@ -11,21 +12,40 @@ function CreateAccount() {
   const [gender, setGender] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     if (!username || !contact || !password || !gender) {
       setError('Please fill in all fields')
       return
     }
-    setError('')
-    localStorage.setItem('cc_user', JSON.stringify({ username, contact, gender }))
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters')
+      return
+    }
 
-    const invite = localStorage.getItem('cc_invite')
-    if (invite) {
-      localStorage.removeItem('cc_invite')
-      navigate('/chat', { state: { partner: invite } })
-    } else {
-      navigate('/connect')
+    setError('')
+    setLoading(true)
+    try {
+      const data = await api('/auth/signup', {
+        method: 'POST',
+        body: { username, contact, password, gender },
+      })
+
+      localStorage.setItem('cc_token', data.token)
+      localStorage.setItem('cc_user', JSON.stringify(data.user))
+
+      const invite = localStorage.getItem('cc_invite')
+      if (invite) {
+        localStorage.removeItem('cc_invite')
+        navigate('/chat', { state: { partner: invite } })
+      } else {
+        navigate('/connect')
+      }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -71,7 +91,7 @@ function CreateAccount() {
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Create a password"
+              placeholder="At least 8 characters"
               className="w-full rounded-full border border-gray-200 px-5 py-3 pr-12 text-sm outline-none focus:border-purple-500"
             />
             <button
@@ -106,9 +126,10 @@ function CreateAccount() {
 
           <button
             onClick={handleContinue}
-            className="mt-5 w-full rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-3 text-white font-semibold shadow-md"
+            disabled={loading}
+            className="mt-5 w-full rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-3 text-white font-semibold shadow-md disabled:opacity-60"
           >
-            Continue Now
+            {loading ? 'Creating account...' : 'Continue Now'}
           </button>
 
           <div className="flex items-center gap-3 my-4">

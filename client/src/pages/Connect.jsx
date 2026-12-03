@@ -1,6 +1,8 @@
+
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FiArrowLeft, FiHeart, FiClock, FiShare2, FiShield } from 'react-icons/fi'
+import { api } from '../services/api'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^\+?[0-9]{10,13}$/
@@ -23,8 +25,10 @@ function Connect() {
   const [error, setError] = useState('')
   const [showPopup, setShowPopup] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [inviteLink, setInviteLink] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  const sendRequest = () => {
+  const sendRequest = async () => {
     const value = partner.trim()
     const cleaned = value.replace(/[\s-]/g, '')
 
@@ -40,14 +44,28 @@ function Connect() {
       setError("You can't send a request to yourself")
       return
     }
+
+    const contact = EMAIL_RE.test(value) ? value : cleaned
     setError('')
-    setPartner(EMAIL_RE.test(value) ? value : cleaned)
-    setStatus('waiting')
+    setLoading(true)
+
+    try {
+      const data = await api('/connect/request', {
+        method: 'POST',
+        body: { contact },
+      })
+      setPartner(contact)
+      setInviteLink(data.link)
+      setStatus('waiting')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const shareInvite = async () => {
-      const link = `${window.location.origin}/invite?from=${encodeURIComponent(myName)}`
-    const msg = `${myName} invited you to Couple Connect, a private space just for two. Join here: ${link}`
+    const msg = `${myName} invited you to Couple Connect, a private space just for two. Join here: ${inviteLink}`
     try {
       if (navigator.share) {
         await navigator.share({ title: 'Couple Connect', text: msg })
@@ -113,9 +131,10 @@ function Connect() {
 
             <button
               onClick={sendRequest}
-              className="mt-5 w-full rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-3 text-white font-semibold shadow-md"
+              disabled={loading}
+              className="mt-5 w-full rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-3 text-white font-semibold shadow-md disabled:opacity-60"
             >
-              Send Request
+              {loading ? 'Sending...' : 'Send Request'}
             </button>
 
             <p className="mt-4 flex items-center justify-center gap-1 text-[11px] text-gray-500 text-center">

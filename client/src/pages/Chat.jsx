@@ -4,7 +4,7 @@ import {
   FiArrowLeft, FiPhone, FiVideo, FiMoreVertical, FiSmile, FiPaperclip,
   FiMic, FiSend, FiImage, FiCamera, FiMapPin, FiFileText, FiLock,
   FiX, FiCornerUpLeft, FiCopy, FiStar, FiTrash2, FiEdit2, FiPhoneOff,
-  FiBellOff,
+  FiBellOff, FiHeart,
 } from 'react-icons/fi'
 import { IoCheckmark, IoCheckmarkDone } from 'react-icons/io5'
 
@@ -52,6 +52,12 @@ const replies = [
   'You always make me smile 😊',
 ]
 
+const headerClass =
+  'relative overflow-hidden bg-gradient-to-r from-[#241257] via-[#4521A8] to-[#7B3FF2] px-4 pt-8 pb-3 flex items-center gap-3 shadow-lg'
+
+const glassBtn =
+  'w-9 h-9 shrink-0 rounded-full bg-white/15 border border-white/20 text-white flex items-center justify-center backdrop-blur-sm'
+
 function Tick({ status }) {
   if (status === 'sent') return <IoCheckmark size={15} className="text-purple-200" />
   if (status === 'delivered') return <IoCheckmarkDone size={15} className="text-purple-200" />
@@ -69,6 +75,15 @@ function MenuItem({ icon: Icon, label, onClick, danger }) {
       <Icon size={17} />
       {label}
     </button>
+  )
+}
+
+function HeaderGlow() {
+  return (
+    <>
+      <div className="pointer-events-none absolute -top-10 -left-10 w-32 h-32 rounded-full bg-[#A66CFF]/40 blur-2xl" />
+      <div className="pointer-events-none absolute -bottom-10 right-0 w-32 h-32 rounded-full bg-[#F06BA8]/25 blur-2xl" />
+    </>
   )
 }
 
@@ -329,44 +344,47 @@ function Chat() {
   const night = wallpaper === 2
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-purple-100 p-4">
-      <div className="relative w-full max-w-sm h-[min(720px,calc(100vh-2rem))] bg-[#F4F0FB] rounded-[2.5rem] overflow-hidden shadow-2xl flex flex-col">
+    <div className="min-h-[100dvh] sm:flex sm:items-center sm:justify-center sm:bg-purple-100 sm:p-4">
+      <div className="relative w-full h-[100dvh] sm:h-[min(720px,calc(100vh-2rem))] sm:max-w-sm bg-[#F4F0FB] sm:rounded-[2.5rem] overflow-hidden sm:shadow-2xl flex flex-col">
 
         {/* Header */}
         {searchOpen ? (
-          <div className="bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] px-4 pt-7 pb-3 flex items-center gap-3 shadow-md">
-            <button onClick={() => { setSearchOpen(false); setQuery('') }} className="text-white">
-              <FiArrowLeft size={22} />
+          <div className={headerClass}>
+            <HeaderGlow />
+            <button onClick={() => { setSearchOpen(false); setQuery('') }} className={`relative ${glassBtn}`}>
+              <FiArrowLeft size={20} />
             </button>
             <input
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search messages"
-              className="flex-1 rounded-full bg-white/20 px-4 py-2 text-sm text-white placeholder:text-purple-100 outline-none"
+              className="relative flex-1 rounded-full bg-white/15 border border-white/20 px-4 py-2 text-sm text-white placeholder:text-purple-100 outline-none"
             />
             {query && (
-              <button onClick={() => setQuery('')} className="text-white">
-                <FiX size={20} />
+              <button onClick={() => setQuery('')} className={`relative ${glassBtn}`}>
+                <FiX size={18} />
               </button>
             )}
           </div>
         ) : (
-          <div className="bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] px-4 pt-7 pb-3 flex items-center gap-3 shadow-md">
-            <button onClick={() => navigate('/connect')} className="text-white">
-              <FiArrowLeft size={22} />
+          <div className={headerClass}>
+            <HeaderGlow />
+            <button onClick={() => navigate('/connect')} className={`relative ${glassBtn}`}>
+              <FiArrowLeft size={20} />
             </button>
 
             <div className="relative">
-              <div className="w-10 h-10 rounded-full bg-white/30 flex items-center justify-center text-white font-bold">
+              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#F06BA8] to-[#A66CFF] ring-2 ring-white/80 flex items-center justify-center text-white font-bold shadow-lg">
                 {avatar}
               </div>
-              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-400 border-2 border-[#7B3FF2]" />
+              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-400 border-2 border-[#4521A8]" />
             </div>
 
-            <div className="flex-1 min-w-0">
-              <p className="text-white font-semibold text-sm truncate flex items-center gap-1">
+            <div className="relative flex-1 min-w-0">
+              <p className="text-white font-bold text-sm truncate flex items-center gap-1">
                 {partnerName}
+                <FiHeart size={11} className="text-pink-300 shrink-0" />
                 {muted && <FiBellOff size={12} />}
               </p>
               <p className="text-purple-100 text-[11px]">
@@ -374,10 +392,10 @@ function Chat() {
               </p>
             </div>
 
-            <button onClick={() => setCall('video')} className="text-white"><FiVideo size={20} /></button>
-            <button onClick={() => setCall('voice')} className="text-white"><FiPhone size={19} /></button>
-            <button onClick={() => setShowMenu(!showMenu)} className="text-white">
-              <FiMoreVertical size={20} />
+            <button onClick={() => setCall('video')} className={`relative ${glassBtn}`}><FiVideo size={17} /></button>
+            <button onClick={() => setCall('voice')} className={`relative ${glassBtn}`}><FiPhone size={16} /></button>
+            <button onClick={() => setShowMenu(!showMenu)} className={`relative ${glassBtn}`}>
+              <FiMoreVertical size={18} />
             </button>
           </div>
         )}
@@ -386,7 +404,7 @@ function Chat() {
         {showMenu && (
           <>
             <div className="absolute inset-0 z-10" onClick={() => setShowMenu(false)} />
-            <div className="absolute right-4 top-20 z-20 w-52 rounded-2xl bg-white shadow-xl py-1 text-sm overflow-hidden">
+            <div className="absolute right-4 top-24 z-20 w-52 rounded-2xl bg-white shadow-2xl ring-1 ring-purple-100 py-1 text-sm overflow-hidden">
               <button onClick={() => { setSearchOpen(true); setShowMenu(false) }} className="w-full text-left px-4 py-3 text-gray-700 hover:bg-purple-50">
                 Search
               </button>
@@ -424,7 +442,7 @@ function Chat() {
             Today
           </p>
 
-          <p className="mx-auto w-fit max-w-[85%] rounded-xl bg-[#FFF4D6] px-3 py-1.5 text-center text-[10px] text-gray-600 flex items-center gap-1">
+          <p className="mx-auto w-fit max-w-[85%] rounded-xl bg-white/90 ring-1 ring-purple-100 px-3 py-1.5 text-center text-[10px] text-purple-700 flex items-center gap-1">
             <FiLock size={10} className="shrink-0" />
             This is a private chat. Only you and your partner can see these messages.
           </p>
@@ -436,10 +454,10 @@ function Chat() {
                 <div className="max-w-[78%]">
                   <div
                     onClick={() => setSelectedId(m.id)}
-                    className={`cursor-pointer px-3 py-2 text-sm shadow-sm ${
+                    className={`cursor-pointer px-3 py-2 text-sm ${
                       mine
-                        ? 'rounded-2xl rounded-br-sm bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white'
-                        : 'rounded-2xl rounded-bl-sm bg-white text-gray-800'
+                        ? 'rounded-2xl rounded-br-sm bg-gradient-to-br from-[#5B2BC9] to-[#8B50F5] text-white shadow-md shadow-purple-300/40'
+                        : 'rounded-2xl rounded-bl-sm bg-white text-gray-800 shadow-sm ring-1 ring-purple-100'
                     }`}
                   >
                     {/* Quoted reply */}
@@ -516,7 +534,7 @@ function Chat() {
 
           {partnerTyping && (
             <div className="flex justify-start">
-              <div className="rounded-2xl rounded-bl-sm bg-white px-4 py-3 shadow-sm flex gap-1">
+              <div className="rounded-2xl rounded-bl-sm bg-white px-4 py-3 shadow-sm ring-1 ring-purple-100 flex gap-1">
                 {[0, 150, 300].map((d) => (
                   <span
                     key={d}
@@ -593,7 +611,7 @@ function Chat() {
 
         {/* Input bar */}
         {recording ? (
-          <div className="bg-white px-3 py-3 flex items-center gap-2">
+          <div className="bg-white px-3 py-3 flex items-center gap-2 shadow-[0_-4px_16px_rgba(123,63,242,0.08)]">
             <button onClick={() => stopRecording(true)} className="w-11 h-11 rounded-full bg-red-50 text-red-500 flex items-center justify-center">
               <FiTrash2 size={19} />
             </button>
@@ -601,13 +619,13 @@ function Chat() {
               <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
               Recording… {fmtTime(recSeconds)}
             </div>
-            <button onClick={() => stopRecording(false)} className="w-11 h-11 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white flex items-center justify-center shadow-md">
+            <button onClick={() => stopRecording(false)} className="w-11 h-11 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white flex items-center justify-center shadow-lg shadow-purple-300/50">
               <FiSend size={18} />
             </button>
           </div>
         ) : (
-          <div className="bg-white px-3 py-3 flex items-center gap-2">
-            <div className="flex-1 flex items-center rounded-full bg-[#F4F0FB] px-3">
+          <div className="bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 shadow-[0_-4px_16px_rgba(123,63,242,0.08)]">
+            <div className="flex-1 flex items-center rounded-full bg-[#F4F0FB] px-3 focus-within:ring-2 focus-within:ring-[#A66CFF]/50">
               <button onClick={() => { setShowEmoji(!showEmoji); setShowAttach(false) }} className="text-gray-500 p-1">
                 <FiSmile size={20} />
               </button>
@@ -627,7 +645,7 @@ function Chat() {
 
             <button
               onClick={text.trim() ? sendText : startRecording}
-              className="w-11 h-11 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white flex items-center justify-center shadow-md"
+              className="w-11 h-11 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white flex items-center justify-center shadow-lg shadow-purple-300/50 active:scale-95 transition"
             >
               {text.trim() ? <FiSend size={18} /> : <FiMic size={19} />}
             </button>
@@ -689,17 +707,22 @@ function Chat() {
 
         {/* Call screen (demo) */}
         {call && (
-          <div className="absolute inset-0 z-40 bg-gradient-to-b from-[#5B2BC9] to-[#2B1760] flex flex-col items-center justify-between py-16 text-white">
-            <div className="text-center">
-              <div className="mx-auto w-28 h-28 rounded-full bg-white/20 flex items-center justify-center text-4xl font-bold">
-                {avatar}
+          <div className="absolute inset-0 z-40 bg-gradient-to-b from-[#241257] via-[#4521A8] to-[#2B1760] flex flex-col items-center justify-between py-16 text-white overflow-hidden">
+            <div className="pointer-events-none absolute -top-16 -left-16 w-64 h-64 rounded-full bg-[#A66CFF]/30 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-16 -right-16 w-64 h-64 rounded-full bg-[#F06BA8]/25 blur-3xl" />
+            <div className="relative text-center">
+              <div className="relative mx-auto w-28 h-28">
+                <span className="absolute inset-0 rounded-full bg-white/20 animate-ping" />
+                <div className="relative w-28 h-28 rounded-full bg-gradient-to-br from-[#F06BA8] to-[#A66CFF] ring-4 ring-white/80 flex items-center justify-center text-4xl font-bold shadow-2xl">
+                  {avatar}
+                </div>
               </div>
-              <p className="mt-5 text-xl font-semibold">{partnerName}</p>
+              <p className="mt-6 text-xl font-bold">{partnerName}</p>
               <p className="mt-1 text-sm text-purple-200">
                 {call === 'video' ? 'Video calling…' : 'Calling…'}
               </p>
             </div>
-            <button onClick={() => setCall(null)} className="w-16 h-16 rounded-full bg-red-500 flex items-center justify-center shadow-lg">
+            <button onClick={() => setCall(null)} className="relative w-16 h-16 rounded-full bg-red-500 flex items-center justify-center shadow-lg shadow-red-900/40 active:scale-95 transition">
               <FiPhoneOff size={26} />
             </button>
           </div>

@@ -1,20 +1,20 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FiMail, FiLock, FiEye, FiEyeOff } from 'react-icons/fi'
+import { FiUser, FiLock, FiEye, FiEyeOff } from 'react-icons/fi'
 import { api } from '../services/api'
 import AuthLayout from '../components/AuthLayout'
 
 function Login() {
   const navigate = useNavigate()
-  const [contact, setContact] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
   const handleLogin = async () => {
-    if (!contact.trim() || !password) {
-      setError('Please enter your email or phone and password')
+    if (!username.trim() || !password) {
+      setError('Please enter your username and password')
       return
     }
     setError('')
@@ -23,7 +23,7 @@ function Login() {
     try {
       const data = await api('/auth/login', {
         method: 'POST',
-        body: { contact: contact.trim(), password },
+        body: { username: username.trim(), password },
       })
 
       localStorage.setItem('cc_token', data.token)
@@ -46,14 +46,14 @@ function Login() {
 
   return (
     <AuthLayout title="Welcome back" subtitle="Sign in to continue your private chat.">
-      <label className="text-sm font-semibold text-gray-800">Email or Phone Number</label>
+      <label className="text-sm font-semibold text-gray-800">Username</label>
       <div className="relative mt-2 mb-4">
-        <FiMail className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-400" size={18} />
+        <FiUser className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-400" size={18} />
         <input
           type="text"
-          value={contact}
-          onChange={(e) => setContact(e.target.value)}
-          placeholder="Your email or phone number"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="Your username"
           className="w-full rounded-full border border-gray-200 pl-11 pr-5 py-3 text-sm outline-none focus:border-purple-500"
         />
       </div>

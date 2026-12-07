@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import {
   FiArrowLeft, FiPhone, FiVideo, FiMoreVertical, FiSmile, FiPaperclip,
   FiMic, FiSend, FiImage, FiCamera, FiMapPin, FiFileText, FiLock,
@@ -7,20 +7,19 @@ import {
   FiBellOff, FiHeart,
 } from 'react-icons/fi'
 import { IoCheckmark, IoCheckmarkDone } from 'react-icons/io5'
+import { api } from '../services/api'
+import { connectSocket } from '../services/socket'
 
-const getName = (value) => {
-  if (/^[+\d]+$/.test(value)) return value
-  const base = value.includes('@') ? value.split('@')[0] : value
-  return base.charAt(0).toUpperCase() + base.slice(1)
+const getMe = () => {
+  try {
+    return JSON.parse(localStorage.getItem('cc_user')) || {}
+  } catch {
+    return {}
+  }
 }
 
-const nowTime = () =>
-  new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-
-const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-
-const formatSize = (b) =>
-  b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`
+const fmt = (d) =>
+  new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 const emojis = [
   '😀', '😂', '😍', '🥰', '😘', '😊', '😉', '🥺',
@@ -44,14 +43,6 @@ const wallpapers = [
   { name: 'Plain', style: { background: '#FFFFFF' } },
 ]
 
-const replies = [
-  'Haha, I was just thinking about you 💕',
-  'Miss you already!',
-  'What are you doing right now?',
-  "Let's plan something this weekend 😍",
-  'You always make me smile 😊',
-]
-
 const headerClass =
   'relative overflow-hidden bg-gradient-to-r from-[#241257] via-[#4521A8] to-[#7B3FF2] px-4 pt-8 pb-3 flex items-center gap-3 shadow-lg'
 
@@ -59,9 +50,8 @@ const glassBtn =
   'w-9 h-9 shrink-0 rounded-full bg-white/15 border border-white/20 text-white flex items-center justify-center backdrop-blur-sm'
 
 function Tick({ status }) {
-  if (status === 'sent') return <IoCheckmark size={15} className="text-purple-200" />
-  if (status === 'delivered') return <IoCheckmarkDone size={15} className="text-purple-200" />
-  return <IoCheckmarkDone size={15} className="text-sky-300" />
+  if (status === 'seen') return <IoCheckmarkDone size={15} className="text-sky-300" />
+  return <IoCheckmark size={15} className="text-purple-200" />
 }
 
 function MenuItem({ icon: Icon, label, onClick, danger }) {
@@ -89,15 +79,16 @@ function HeaderGlow() {
 
 function Chat() {
   const navigate = useNavigate()
-  const location = useLocation()
-  const partnerName = getName(location.state?.partner || 'Partner')
-  const avatar = /[a-z]/i.test(partnerName[0]) ? partnerName[0].toUpperCase() : '♥'
+  const myId = String(getMe().id || '')
 
-  const [messages, setMessages] = useState([
-    { id: 1, type: 'text', text: 'Hey! Finally connected 💕', from: 'partner', time: nowTime(), starred: false, reaction: null, replyTo: null, edited: false, deleted: false },
-  ])
-  const [text, setText] = useState('')
+  const [partner, setPartner] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [loaded, setLoaded] = useState(false)
+  const [onlineIds, setOnlineIds] = useState([])
   const [partnerTyping, setPartnerTyping] = useState(false)
+  const [offline, setOffline] = useState(false)
+
+  const [text, setText] = useState('')
   const [showEmoji, setShowEmoji] = useState(false)
   const [showAttach, setShowAttach] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
@@ -111,177 +102,142 @@ function Chat() {
   const [replyingTo, setReplyingTo] = useState(null)
   const [editingId, setEditingId] = useState(null)
   const [call, setCall] = useState(null) // null | voice | video
-  const [recording, setRecording] = useState(false)
-  const [recSeconds, setRecSeconds] = useState(0)
+  const [notice, setNotice] = useState('')
 
+  // unga phone-la mattum: star, delete for me, clear chat
+  const [starred, setStarred] = useState([])
+  const [hidden, setHidden] = useState([])
+
+  const socketRef = useRef(null)
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
-  const timers = useRef([])
-  const idRef = useRef(2)
-  const photoRef = useRef(null)
-  const cameraRef = useRef(null)
-  const docRef = useRef(null)
-  const recorderRef = useRef(null)
-  const chunksRef = useRef([])
-  const cancelRef = useRef(false)
-  const recSecRef = useRef(0)
+  const typingTimer = useRef(null)
+  const noticeTimer = useRef(null)
+
+  const partnerName = partner?.username || 'Partner'
+  const avatar = partnerName[0]?.toUpperCase() || '♥'
+  const partnerOnline = partner ? onlineIds.includes(partner.id) : false
+
+  const notify = (msg) => {
+    setNotice(msg)
+    clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => setNotice(''), 2500)
+  }
+
+  // Chat open aagumbodhu: history load + socket connect
+  useEffect(() => {
+    let active = true
+    let socket
+
+    api('/chat/me')
+      .then((data) => {
+        if (!active) return
+        setPartner(data.partner)
+        setMessages(data.messages)
+        setLoaded(true)
+
+        socket = connectSocket()
+        socketRef.current = socket
+
+        socket.on('connect', () => setOffline(false))
+        socket.on('connect_error', () => setOffline(true))
+        socket.on('chat:error', () => navigate('/connect'))
+        socket.on('presence', (ids) => setOnlineIds(ids))
+
+        socket.on('typing', ({ userId, isTyping }) => {
+          if (userId !== myId) setPartnerTyping(isTyping)
+        })
+
+        socket.on('message:new', (m) => {
+          setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+          if (m.from !== myId) {
+            setPartnerTyping(false)
+            socket.emit('message:seen', { id: m.id })
+          }
+        })
+
+        socket.on('message:update', (m) => {
+          setMessages((prev) => prev.map((x) => (x.id === m.id ? m : x)))
+        })
+
+        data.messages
+          .filter((m) => m.from !== myId && m.status !== 'seen')
+          .forEach((m) => socket.emit('message:seen', { id: m.id }))
+      })
+      .catch(() => navigate('/connect'))
+
+    return () => {
+      active = false
+      socket?.disconnect()
+      clearTimeout(typingTimer.current)
+      clearTimeout(noticeTimer.current)
+    }
+  }, [navigate, myId])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length, partnerTyping])
 
-  useEffect(() => {
-    const list = timers.current
-    return () => {
-      list.forEach(clearTimeout)
-      if (recorderRef.current && recorderRef.current.state === 'recording') {
-        cancelRef.current = true
-        recorderRef.current.stop()
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!recording) return
-    const t = setInterval(() => {
-      recSecRef.current += 1
-      setRecSeconds(recSecRef.current)
-    }, 1000)
-    return () => clearInterval(t)
-  }, [recording])
-
-  const schedule = (fn, ms) => timers.current.push(setTimeout(fn, ms))
-
-  const updateMsg = (id, patch) =>
-    setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)))
-
-  const base = { starred: false, reaction: null, edited: false, deleted: false }
-
-  // Send a message (demo: partner reacts automatically)
-  const send = (partial) => {
-    const id = idRef.current++
-    setMessages((prev) => [
-      ...prev,
-      {
-        ...base,
-        id,
-        from: 'me',
-        time: nowTime(),
-        status: 'sent',
-        replyTo: replyingTo
-          ? { text: replyingTo.preview, from: replyingTo.from }
-          : null,
-        ...partial,
-      },
-    ])
-    setReplyingTo(null)
-
-    schedule(() => updateMsg(id, { status: 'delivered' }), 700)
-    schedule(() => {
-      updateMsg(id, { status: 'seen' })
-      setPartnerTyping(true)
-    }, 1500)
-    schedule(() => {
-      setPartnerTyping(false)
-      setMessages((prev) => [
-        ...prev,
-        {
-          ...base,
-          id: idRef.current++,
-          type: 'text',
-          text: replies[Math.floor(Math.random() * replies.length)],
-          from: 'partner',
-          time: nowTime(),
-          replyTo: null,
-        },
-      ])
-    }, 3200)
-  }
-
   const previewOf = (m) => {
     if (m.deleted) return 'This message was deleted'
     if (m.type === 'text') return m.text
-    if (m.type === 'image') return '📷 Photo'
-    if (m.type === 'audio') return '🎤 Voice message'
-    if (m.type === 'file') return `📄 ${m.name}`
     return '📍 Location'
+  }
+
+  const handleTextChange = (e) => {
+    setText(e.target.value)
+    socketRef.current?.emit('typing', true)
+    clearTimeout(typingTimer.current)
+    typingTimer.current = setTimeout(() => socketRef.current?.emit('typing', false), 1500)
   }
 
   const sendText = () => {
     const value = text.trim()
     if (!value) return
+
     if (editingId) {
-      updateMsg(editingId, { text: value, edited: true })
+      socketRef.current?.emit('message:edit', { id: editingId, text: value })
       setEditingId(null)
     } else {
-      send({ type: 'text', text: value })
+      socketRef.current?.emit('message:send', {
+        type: 'text',
+        text: value,
+        replyTo: replyingTo ? { text: replyingTo.preview, from: replyingTo.from } : null,
+      })
+      setReplyingTo(null)
     }
+
+    socketRef.current?.emit('typing', false)
     setText('')
     setShowEmoji(false)
-    setShowAttach(false)
-  }
-
-  // Attachments
-  const handlePhoto = (e) => {
-    const file = e.target.files[0]
-    if (!file) return
-    send({ type: 'image', url: URL.createObjectURL(file) })
-    e.target.value = ''
-    setShowAttach(false)
-  }
-
-  const handleDoc = (e) => {
-    const file = e.target.files[0]
-    if (!file) return
-    send({ type: 'file', name: file.name, size: formatSize(file.size) })
-    e.target.value = ''
     setShowAttach(false)
   }
 
   const shareLocation = () => {
     setShowAttach(false)
     if (!navigator.geolocation) {
-      alert('Location is not supported on this device')
+      notify('Location is not supported on this device')
       return
     }
     navigator.geolocation.getCurrentPosition(
-      (pos) => send({ type: 'location', lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => alert('Location permission was denied')
+      (pos) =>
+        socketRef.current?.emit('message:send', {
+          type: 'location',
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        }),
+      () => notify('Location permission was denied')
     )
   }
 
-  // Voice notes
-  const startRecording = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const recorder = new MediaRecorder(stream)
-      chunksRef.current = []
-      cancelRef.current = false
-      recSecRef.current = 0
-      setRecSeconds(0)
-      recorder.ondataavailable = (e) => chunksRef.current.push(e.data)
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop())
-        if (cancelRef.current) return
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType })
-        send({ type: 'audio', url: URL.createObjectURL(blob), duration: fmtTime(recSecRef.current) })
-      }
-      recorder.start()
-      recorderRef.current = recorder
-      setRecording(true)
-    } catch {
-      alert('Microphone permission is needed to send voice messages')
-    }
-  }
-
-  const stopRecording = (cancel) => {
-    cancelRef.current = cancel
-    recorderRef.current?.stop()
-    setRecording(false)
+  const comingSoon = () => {
+    setShowAttach(false)
+    notify('Photos, files and voice messages are coming soon')
   }
 
   // Message actions
   const selected = messages.find((m) => m.id === selectedId)
+  const selectedMine = selected?.from === myId
 
   const startReply = () => {
     setReplyingTo({ preview: previewOf(selected), from: selected.from })
@@ -303,45 +259,54 @@ function Chat() {
   }
 
   const toggleStar = () => {
-    updateMsg(selected.id, { starred: !selected.starred })
+    setStarred((prev) =>
+      prev.includes(selected.id) ? prev.filter((i) => i !== selected.id) : [...prev, selected.id]
+    )
     setSelectedId(null)
   }
 
   const deleteForEveryone = () => {
-    updateMsg(selected.id, { deleted: true, type: 'text', text: '', reaction: null, starred: false })
+    socketRef.current?.emit('message:delete', { id: selected.id })
     setSelectedId(null)
   }
 
   const deleteForMe = () => {
-    setMessages((prev) => prev.filter((m) => m.id !== selected.id))
+    setHidden((prev) => [...prev, selected.id])
     setSelectedId(null)
   }
 
   const react = (emoji) => {
-    updateMsg(selected.id, { reaction: selected.reaction === emoji ? null : emoji })
+    socketRef.current?.emit('message:react', { id: selected.id, emoji })
     setSelectedId(null)
   }
 
   const clearChat = () => {
-    setMessages([])
+    setHidden(messages.map((m) => m.id))
     setShowMenu(false)
   }
 
   const disconnect = () => {
     setShowMenu(false)
-    if (window.confirm('Disconnect from your partner? This ends the private chat.')) {
-      navigate('/connect')
-    }
+    if (window.confirm('Leave this chat and go back?')) navigate('/connect')
   }
 
   const visible = messages.filter(
     (m) =>
-      (!showStarred || m.starred) &&
+      !hidden.includes(m.id) &&
+      (!showStarred || starred.includes(m.id)) &&
       (!query.trim() ||
         (m.type === 'text' && !m.deleted && m.text.toLowerCase().includes(query.trim().toLowerCase())))
   )
 
   const night = wallpaper === 2
+
+  if (!loaded) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#F4F0FB] text-sm text-purple-700">
+        Loading chat...
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-[100dvh] sm:flex sm:items-center sm:justify-center sm:bg-purple-100 sm:p-4">
@@ -378,7 +343,9 @@ function Chat() {
               <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#F06BA8] to-[#A66CFF] ring-2 ring-white/80 flex items-center justify-center text-white font-bold shadow-lg">
                 {avatar}
               </div>
-              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-400 border-2 border-[#4521A8]" />
+              {partnerOnline && (
+                <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-400 border-2 border-[#4521A8]" />
+              )}
             </div>
 
             <div className="relative flex-1 min-w-0">
@@ -388,7 +355,7 @@ function Chat() {
                 {muted && <FiBellOff size={12} />}
               </p>
               <p className="text-purple-100 text-[11px]">
-                {partnerTyping ? 'typing...' : 'online'}
+                {offline ? 'connecting...' : partnerTyping ? 'typing...' : partnerOnline ? 'online' : 'offline'}
               </p>
             </div>
 
@@ -397,6 +364,13 @@ function Chat() {
             <button onClick={() => setShowMenu(!showMenu)} className={`relative ${glassBtn}`}>
               <FiMoreVertical size={18} />
             </button>
+          </div>
+        )}
+
+        {/* Small notice */}
+        {notice && (
+          <div className="absolute top-24 left-1/2 z-30 -translate-x-1/2 rounded-full bg-gray-900/90 px-4 py-2 text-xs text-white shadow-lg">
+            {notice}
           </div>
         )}
 
@@ -418,10 +392,10 @@ function Chat() {
                 Wallpaper
               </button>
               <button onClick={clearChat} className="w-full text-left px-4 py-3 text-gray-700 hover:bg-purple-50">
-                Clear chat
+                Clear chat (this phone)
               </button>
               <button onClick={disconnect} className="w-full text-left px-4 py-3 text-red-500 hover:bg-purple-50">
-                Disconnect
+                Leave chat
               </button>
             </div>
           </>
@@ -438,17 +412,19 @@ function Chat() {
             </button>
           )}
 
-          <p className="mx-auto w-fit rounded-full bg-white/80 px-3 py-1 text-[11px] font-medium text-gray-500 shadow-sm">
-            Today
-          </p>
-
           <p className="mx-auto w-fit max-w-[85%] rounded-xl bg-white/90 ring-1 ring-purple-100 px-3 py-1.5 text-center text-[10px] text-purple-700 flex items-center gap-1">
             <FiLock size={10} className="shrink-0" />
             This is a private chat. Only you and your partner can see these messages.
           </p>
 
+          {visible.length === 0 && !night && (
+            <p className="pt-6 text-center text-xs text-purple-400">
+              Say hi to {partnerName} 👋
+            </p>
+          )}
+
           {visible.map((m) => {
-            const mine = m.from === 'me'
+            const mine = m.from === myId
             return (
               <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                 <div className="max-w-[78%]">
@@ -460,64 +436,38 @@ function Chat() {
                         : 'rounded-2xl rounded-bl-sm bg-white text-gray-800 shadow-sm ring-1 ring-purple-100'
                     }`}
                   >
-                    {/* Quoted reply */}
                     {m.replyTo && !m.deleted && (
                       <div className={`mb-1 rounded-lg border-l-4 px-2 py-1 text-xs ${
                         mine ? 'border-white/70 bg-white/15' : 'border-purple-400 bg-purple-50 text-gray-600'
                       }`}>
-                        <p className="font-semibold">{m.replyTo.from === 'me' ? 'You' : partnerName}</p>
+                        <p className="font-semibold">{m.replyTo.from === myId ? 'You' : partnerName}</p>
                         <p className="truncate">{m.replyTo.text}</p>
                       </div>
                     )}
 
                     {m.deleted ? (
                       <span className="italic opacity-70">🚫 This message was deleted</span>
+                    ) : m.type === 'location' ? (
+                      <a
+                        href={`https://www.google.com/maps?q=${m.lat},${m.lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex items-center gap-2 underline"
+                      >
+                        <FiMapPin size={20} />
+                        <span className="text-xs">Shared location · Open in Maps</span>
+                      </a>
                     ) : (
-                      <>
-                        {m.type === 'text' && <span className="break-words">{m.text}</span>}
-
-                        {m.type === 'image' && (
-                          <img src={m.url} alt="shared" className="rounded-lg max-h-48 w-full object-cover" />
-                        )}
-
-                        {m.type === 'audio' && (
-                          <div>
-                            <audio controls src={m.url} className="h-9 w-48" />
-                            <span className="text-[10px] opacity-80">🎤 {m.duration}</span>
-                          </div>
-                        )}
-
-                        {m.type === 'file' && (
-                          <div className="flex items-center gap-2">
-                            <FiFileText size={26} />
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold">{m.name}</p>
-                              <p className="text-[10px] opacity-80">{m.size}</p>
-                            </div>
-                          </div>
-                        )}
-
-                        {m.type === 'location' && (
-                          <a
-                            href={`https://www.google.com/maps?q=${m.lat},${m.lng}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="flex items-center gap-2 underline"
-                          >
-                            <FiMapPin size={20} />
-                            <span className="text-xs">Shared location · Open in Maps</span>
-                          </a>
-                        )}
-                      </>
+                      <span className="break-words">{m.text}</span>
                     )}
 
                     <span className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
                       mine ? 'text-purple-100' : 'text-gray-400'
                     }`}>
-                      {m.starred && <FiStar size={10} className="fill-current" />}
+                      {starred.includes(m.id) && <FiStar size={10} className="fill-current" />}
                       {m.edited && !m.deleted && <span>edited</span>}
-                      {m.time}
+                      {fmt(m.createdAt)}
                       {mine && <Tick status={m.status} />}
                     </span>
                   </div>
@@ -546,9 +496,6 @@ function Chat() {
             </div>
           )}
 
-          {night && visible.length === 0 && (
-            <p className="text-center text-xs text-purple-200">No messages</p>
-          )}
           <div ref={bottomRef} />
         </div>
 
@@ -557,7 +504,7 @@ function Chat() {
           <div className="bg-white px-4 pt-2 flex items-center gap-2">
             <div className="flex-1 min-w-0 rounded-lg border-l-4 border-purple-500 bg-purple-50 px-3 py-1.5 text-xs">
               <p className="font-semibold text-purple-700">
-                Replying to {replyingTo.from === 'me' ? 'yourself' : partnerName}
+                Replying to {replyingTo.from === myId ? 'yourself' : partnerName}
               </p>
               <p className="truncate text-gray-600">{replyingTo.preview}</p>
             </div>
@@ -589,10 +536,10 @@ function Chat() {
         {showAttach && (
           <div className="bg-white border-t border-purple-100 px-4 py-4 grid grid-cols-4 gap-3">
             {[
-              { label: 'Photo', icon: FiImage, color: 'from-[#7B3FF2] to-[#A66CFF]', action: () => photoRef.current.click() },
-              { label: 'Camera', icon: FiCamera, color: 'from-pink-500 to-rose-400', action: () => cameraRef.current.click() },
+              { label: 'Photo', icon: FiImage, color: 'from-[#7B3FF2] to-[#A66CFF]', action: comingSoon },
+              { label: 'Camera', icon: FiCamera, color: 'from-pink-500 to-rose-400', action: comingSoon },
               { label: 'Location', icon: FiMapPin, color: 'from-emerald-500 to-green-400', action: shareLocation },
-              { label: 'Document', icon: FiFileText, color: 'from-sky-500 to-cyan-400', action: () => docRef.current.click() },
+              { label: 'Document', icon: FiFileText, color: 'from-sky-500 to-cyan-400', action: comingSoon },
             ].map(({ label, icon: Icon, color, action }) => (
               <button key={label} onClick={action} className="flex flex-col items-center gap-1">
                 <span className={`w-12 h-12 rounded-full bg-gradient-to-br ${color} text-white flex items-center justify-center shadow`}>
@@ -604,53 +551,33 @@ function Chat() {
           </div>
         )}
 
-        {/* Hidden file inputs */}
-        <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePhoto} />
-        <input ref={docRef} type="file" className="hidden" onChange={handleDoc} />
-
         {/* Input bar */}
-        {recording ? (
-          <div className="bg-white px-3 py-3 flex items-center gap-2 shadow-[0_-4px_16px_rgba(123,63,242,0.08)]">
-            <button onClick={() => stopRecording(true)} className="w-11 h-11 rounded-full bg-red-50 text-red-500 flex items-center justify-center">
-              <FiTrash2 size={19} />
+        <div className="bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 shadow-[0_-4px_16px_rgba(123,63,242,0.08)]">
+          <div className="flex-1 flex items-center rounded-full bg-[#F4F0FB] px-3 focus-within:ring-2 focus-within:ring-[#A66CFF]/50">
+            <button onClick={() => { setShowEmoji(!showEmoji); setShowAttach(false) }} className="text-gray-500 p-1">
+              <FiSmile size={20} />
             </button>
-            <div className="flex-1 flex items-center gap-2 rounded-full bg-[#F4F0FB] px-4 py-3 text-sm text-gray-700">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-              Recording… {fmtTime(recSeconds)}
-            </div>
-            <button onClick={() => stopRecording(false)} className="w-11 h-11 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white flex items-center justify-center shadow-lg shadow-purple-300/50">
-              <FiSend size={18} />
+            <input
+              ref={inputRef}
+              type="text"
+              value={text}
+              onChange={handleTextChange}
+              onKeyDown={(e) => e.key === 'Enter' && sendText()}
+              placeholder="Type a message"
+              className="flex-1 bg-transparent px-2 py-3 text-sm outline-none"
+            />
+            <button onClick={() => { setShowAttach(!showAttach); setShowEmoji(false) }} className="text-gray-500 p-1">
+              <FiPaperclip size={19} />
             </button>
           </div>
-        ) : (
-          <div className="bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 shadow-[0_-4px_16px_rgba(123,63,242,0.08)]">
-            <div className="flex-1 flex items-center rounded-full bg-[#F4F0FB] px-3 focus-within:ring-2 focus-within:ring-[#A66CFF]/50">
-              <button onClick={() => { setShowEmoji(!showEmoji); setShowAttach(false) }} className="text-gray-500 p-1">
-                <FiSmile size={20} />
-              </button>
-              <input
-                ref={inputRef}
-                type="text"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && sendText()}
-                placeholder="Type a message"
-                className="flex-1 bg-transparent px-2 py-3 text-sm outline-none"
-              />
-              <button onClick={() => { setShowAttach(!showAttach); setShowEmoji(false) }} className="text-gray-500 p-1">
-                <FiPaperclip size={19} />
-              </button>
-            </div>
 
-            <button
-              onClick={text.trim() ? sendText : startRecording}
-              className="w-11 h-11 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white flex items-center justify-center shadow-lg shadow-purple-300/50 active:scale-95 transition"
-            >
-              {text.trim() ? <FiSend size={18} /> : <FiMic size={19} />}
-            </button>
-          </div>
-        )}
+          <button
+            onClick={text.trim() ? sendText : comingSoon}
+            className="w-11 h-11 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] text-white flex items-center justify-center shadow-lg shadow-purple-300/50 active:scale-95 transition"
+          >
+            {text.trim() ? <FiSend size={18} /> : <FiMic size={19} />}
+          </button>
+        </div>
 
         {/* Message actions */}
         {selected && (
@@ -671,13 +598,17 @@ function Chat() {
                   <MenuItem icon={FiCopy} label="Copy" onClick={copyMsg} />
                 )}
                 {!selected.deleted && (
-                  <MenuItem icon={FiStar} label={selected.starred ? 'Unstar' : 'Star'} onClick={toggleStar} />
+                  <MenuItem
+                    icon={FiStar}
+                    label={starred.includes(selected.id) ? 'Unstar' : 'Star'}
+                    onClick={toggleStar}
+                  />
                 )}
-                {selected.from === 'me' && selected.type === 'text' && !selected.deleted && (
+                {selectedMine && selected.type === 'text' && !selected.deleted && (
                   <MenuItem icon={FiEdit2} label="Edit" onClick={startEdit} />
                 )}
                 <MenuItem icon={FiTrash2} label="Delete for me" onClick={deleteForMe} danger />
-                {selected.from === 'me' && !selected.deleted && (
+                {selectedMine && !selected.deleted && (
                   <MenuItem icon={FiTrash2} label="Delete for everyone" onClick={deleteForEveryone} danger />
                 )}
               </div>

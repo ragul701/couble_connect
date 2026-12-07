@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import { FiCheckCircle, FiMessageCircle, FiDownload } from 'react-icons/fi'
 import { api } from '../services/api'
 import AuthLayout from '../components/AuthLayout'
 
@@ -9,12 +10,35 @@ export default function Invite() {
   const navigate = useNavigate()
   const [invite, setInvite] = useState(null)
   const [error, setError] = useState('')
+  const [accepted, setAccepted] = useState(null) // accept pannina apram partner peyar
+  const [installEvent, setInstallEvent] = useState(null)
+  const [showHint, setShowHint] = useState(false)
 
   useEffect(() => {
     api(`/connect/invite/${token}`)
       .then(setInvite)
       .catch((err) => setError(err.message))
   }, [token])
+
+  // Browser "install app" kudutha adhai pidichukkum
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault()
+      setInstallEvent(e)
+    }
+    window.addEventListener('beforeinstallprompt', handler)
+    return () => window.removeEventListener('beforeinstallprompt', handler)
+  }, [])
+
+  const installApp = async () => {
+    if (installEvent) {
+      installEvent.prompt()
+      await installEvent.userChoice
+      setInstallEvent(null)
+    } else {
+      setShowHint(true)
+    }
+  }
 
   const respond = async (action) => {
     if (!localStorage.getItem('cc_token')) {
@@ -24,9 +48,9 @@ export default function Invite() {
     }
 
     try {
-      await api(`/connect/invite/${token}/${action}`, { method: 'POST' })
+      const data = await api(`/connect/invite/${token}/${action}`, { method: 'POST' })
       if (action === 'accept') {
-        navigate('/chat')
+        setAccepted(data.partner || invite?.fromName || 'Partner')
       } else {
         toast('Declined')
         navigate('/')
@@ -36,6 +60,42 @@ export default function Invite() {
     }
   }
 
+  // Accept pannina apram
+  if (accepted) {
+    return (
+      <AuthLayout title="You're connected!" subtitle={`You and ${accepted} are now connected.`}>
+        <div className="mx-auto mt-2 w-16 h-16 rounded-full bg-green-100 text-green-600 flex items-center justify-center">
+          <FiCheckCircle size={34} />
+        </div>
+        <p className="mt-4 text-center text-sm text-gray-600">
+          Your private chat for two is ready.
+        </p>
+
+        <button
+          onClick={() => navigate('/chat')}
+          className="mt-6 w-full flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-3 text-white font-semibold shadow-lg shadow-purple-300/50 active:scale-[0.98] transition"
+        >
+          <FiMessageCircle size={18} />
+          Continue chat
+        </button>
+
+        <button
+          onClick={installApp}
+          className="mt-3 w-full flex items-center justify-center gap-2 rounded-full border border-purple-200 bg-purple-50 py-3 text-sm font-semibold text-purple-700 active:scale-[0.98] transition"
+        >
+          <FiDownload size={17} />
+          Download app
+        </button>
+
+        {showHint && (
+          <p className="mt-3 rounded-xl bg-purple-50 px-3 py-2 text-center text-xs text-purple-700">
+            Browser menu (⋮) la <b>Add to Home screen</b> / <b>Install app</b> nokkunga.
+          </p>
+        )}
+      </AuthLayout>
+    )
+  }
+
   const title = invite
     ? `${invite.fromName} invited you`
     : error
@@ -43,10 +103,7 @@ export default function Invite() {
     : 'Loading invite'
 
   return (
-    <AuthLayout
-      title={title}
-      subtitle="to Couple Connect, a private space just for two."
-    >
+    <AuthLayout title={title} subtitle="to Couple Connect, a private space just for two.">
       {error ? (
         <p className="text-center text-sm text-red-500">{error}</p>
       ) : !invite ? (

@@ -1,11 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FiMail, FiShare2, FiShield } from 'react-icons/fi'
+import { FiUser, FiShare2, FiShield, FiBell, FiCheck, FiX } from 'react-icons/fi'
 import { api } from '../services/api'
+import { enablePush, pushState } from '../services/push'
 import AuthLayout from '../components/AuthLayout'
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PHONE_RE = /^\+?[0-9]{10,13}$/
 
 const getMe = () => {
   try {
@@ -17,50 +15,121 @@ const getMe = () => {
 
 function Connect() {
   const navigate = useNavigate()
-  const me = getMe()
-  const myName = me.username || 'Your partner'
+  const myName = getMe().username || 'Your partner'
 
   const [partner, setPartner] = useState('')
   const [status, setStatus] = useState('input') // input | waiting
   const [error, setError] = useState('')
-  const [showPopup, setShowPopup] = useState(false)
   const [copied, setCopied] = useState(false)
   const [inviteLink, setInviteLink] = useState('')
+  const [token, setToken] = useState('')
+  const [notified, setNotified] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [incoming, setIncoming] = useState([])
+  const [notif, setNotif] = useState(pushState())
 
-  const sendRequest = async () => {
-    const value = partner.trim()
-    const cleaned = value.replace(/[\s-]/g, '')
+  // Already connected-ah irundha, direct chat-ku po
+  useEffect(() => {
+    api('/connect/me')
+      .then((data) => {
+        if (data.connected) navigate('/chat', { replace: true })
+      })
+      .catch(() => {})
+  }, [navigate])
 
-    if (!value) {
-      setError("Please enter your partner's email or phone number")
+  // Permission munnadiye kuduthirundha, indha device-ah indha account ku thirumba save pannum
+  useEffect(() => {
+    if (pushState() === 'granted') enablePush().catch(() => {})
+  }, [])
+
+  // Enakku vandha requests (popup miss aanaalum inge theriyum)
+  useEffect(() => {
+    if (status !== 'input') return
+    let active = true
+
+    const load = () =>
+      api('/connect/incoming')
+        .then((list) => active && setIncoming(list))
+        .catch(() => {})
+
+    load()
+    const timer = setInterval(load, 5000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [status])
+
+  // Partner accept pannittana nu 3 second ku oru thadava paakkum
+  useEffect(() => {
+    if (status !== 'waiting' || !token) return
+
+    const timer = setInterval(async () => {
+      try {
+        const data = await api(`/connect/status/${token}`)
+        if (data.status === 'accepted') {
+          clearInterval(timer)
+          navigate('/chat', { replace: true })
+        } else if (data.status === 'declined') {
+          clearInterval(timer)
+          setStatus('input')
+          setError('Your partner declined the request')
+        }
+      } catch {
+        /* network problem, adutha thadava try pannum */
+      }
+    }, 3000)
+
+    return () => clearInterval(timer)
+  }, [status, token, navigate])
+
+  const turnOnNotifications = async () => {
+    setError('')
+    try {
+      await enablePush()
+      setNotif('granted')
+    } catch (err) {
+      setNotif(pushState())
+      setError(err.message)
+    }
+  }
+
+  const sendRequest = async (useUsername) => {
+    const username = partner.trim()
+    if (useUsername && !username) {
+      setError("Please enter your partner's username")
       return
     }
-    if (!EMAIL_RE.test(value) && !PHONE_RE.test(cleaned)) {
-      setError('Enter a valid email address or phone number')
-      return
-    }
-    if (me.contact && me.contact.trim().toLowerCase() === value.toLowerCase()) {
-      setError("You can't send a request to yourself")
-      return
-    }
 
-    const contact = EMAIL_RE.test(value) ? value : cleaned
     setError('')
     setLoading(true)
-
     try {
       const data = await api('/connect/request', {
         method: 'POST',
-        body: { contact },
+        body: useUsername ? { username } : {},
       })
-      setPartner(contact)
       setInviteLink(data.link)
+      setToken(data.token)
+      setNotified(!!data.notified)
+      if (data.partner) setPartner(data.partner)
       setStatus('waiting')
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const respondIncoming = async (item, action) => {
+    try {
+      await api(`/connect/invite/${item.token}/${action}`, { method: 'POST' })
+      if (action === 'accept') {
+        navigate('/chat', { replace: true })
+      } else {
+        setIncoming((prev) => prev.filter((i) => i.token !== item.token))
+      }
+    } catch (err) {
+      setError(err.message)
     }
   }
 
@@ -79,44 +148,6 @@ function Connect() {
     }
   }
 
-  const accept = () => navigate('/chat', { state: { partner } })
-
-  const decline = () => {
-    setShowPopup(false)
-    setStatus('input')
-    setError("Your request wasn't accepted")
-  }
-
-  const popup = showPopup && (
-    <div className="absolute inset-0 z-30 bg-black/50 flex items-center justify-center p-6">
-      <div className="w-full bg-white rounded-3xl p-6 text-center shadow-2xl">
-        <div className="mx-auto w-16 h-16 rounded-full bg-gradient-to-br from-[#7B3FF2] to-[#A66CFF] flex items-center justify-center text-white text-2xl font-bold">
-          {myName[0]?.toUpperCase()}
-        </div>
-        <h3 className="mt-4 text-lg font-bold text-gray-900">
-          {myName} wants to connect with you
-        </h3>
-        <p className="mt-2 text-xs text-gray-500">
-          Accepting starts a private chat between just the two of you.
-        </p>
-        <div className="mt-5 flex gap-3">
-          <button
-            onClick={decline}
-            className="flex-1 rounded-full border border-gray-300 py-3 text-sm font-medium text-gray-700"
-          >
-            Decline
-          </button>
-          <button
-            onClick={accept}
-            className="flex-1 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-3 text-sm font-semibold text-white shadow-md"
-          >
-            Accept
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-
   return (
     <AuthLayout
       title={status === 'input' ? 'Connect with your partner' : 'Request sent'}
@@ -125,22 +156,61 @@ function Connect() {
           ? 'Once they accept, your private chat for two begins.'
           : 'Waiting for your partner to accept.'
       }
-      badge={status === 'input' ? 'Only one partner at a time' : 'Expires in 48 hours'}
+      badge={status === 'input' ? 'Only one partner at a time' : 'Waiting for response'}
       waiting={status === 'waiting'}
-      onBack={() => navigate('/')}
-      overlay={popup}
     >
       {status === 'input' ? (
         <>
-          <label className="text-sm font-semibold text-gray-800">Partner's email or phone</label>
+          {/* Enakku vandha requests */}
+          {incoming.map((item) => (
+            <div
+              key={item.token}
+              className="mb-4 rounded-2xl border border-purple-200 bg-purple-50 p-4"
+            >
+              <p className="text-sm font-semibold text-gray-900">
+                {item.fromName} wants to connect with you
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  onClick={() => respondIncoming(item, 'decline')}
+                  className="flex-1 flex items-center justify-center gap-1 rounded-full border border-gray-300 bg-white py-2 text-sm font-medium text-gray-700"
+                >
+                  <FiX size={15} /> Decline
+                </button>
+                <button
+                  onClick={() => respondIncoming(item, 'accept')}
+                  className="flex-1 flex items-center justify-center gap-1 rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-2 text-sm font-semibold text-white"
+                >
+                  <FiCheck size={15} /> Accept
+                </button>
+              </div>
+            </div>
+          ))}
+
+          {/* Notifications on pannura button */}
+          {notif === 'default' && (
+            <button
+              onClick={turnOnNotifications}
+              className="mb-4 w-full flex items-center justify-center gap-2 rounded-full border border-purple-200 bg-purple-50 py-2.5 text-sm font-medium text-purple-700"
+            >
+              <FiBell size={16} /> Turn on notifications to get requests
+            </button>
+          )}
+          {notif === 'denied' && (
+            <p className="mb-4 rounded-xl bg-yellow-50 px-3 py-2 text-center text-xs text-yellow-800">
+              Notifications are blocked. Allow them in browser settings to get request popups.
+            </p>
+          )}
+
+          <label className="text-sm font-semibold text-gray-800">Partner's username</label>
           <div className="relative mt-2">
-            <FiMail className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-400" size={18} />
+            <FiUser className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-400" size={18} />
             <input
               type="text"
               value={partner}
               onChange={(e) => setPartner(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && sendRequest()}
-              placeholder="name@email.com or phone number"
+              onKeyDown={(e) => e.key === 'Enter' && sendRequest(true)}
+              placeholder="Enter your partner's username"
               className="w-full rounded-full border border-gray-200 pl-11 pr-5 py-3 text-sm outline-none focus:border-purple-500"
             />
           </div>
@@ -148,11 +218,19 @@ function Connect() {
           {error && <p className="mt-3 text-xs text-red-500 text-center">{error}</p>}
 
           <button
-            onClick={sendRequest}
+            onClick={() => sendRequest(true)}
             disabled={loading}
             className="mt-5 w-full rounded-full bg-gradient-to-r from-[#7B3FF2] to-[#A66CFF] py-3 text-white font-semibold shadow-lg shadow-purple-300/50 active:scale-[0.98] transition disabled:opacity-60"
           >
             {loading ? 'Sending...' : 'Send Request'}
+          </button>
+
+          <button
+            onClick={() => sendRequest(false)}
+            disabled={loading}
+            className="mt-3 w-full text-xs font-medium text-purple-700"
+          >
+            Partner doesn't have the app yet? Get an invite link
           </button>
 
           <p className="mt-auto pt-6 flex items-center justify-center gap-1 text-[11px] text-gray-500 text-center">
@@ -162,10 +240,28 @@ function Connect() {
         </>
       ) : (
         <>
-          <p className="text-center text-sm text-gray-600">
-            If <span className="font-bold text-gray-900">{partner}</span> is on Couple
-            Connect, they'll be notified right away. If not, share your invite link.
-          </p>
+          {partner ? (
+            <p className="text-center text-sm text-gray-600">
+              {notified ? (
+                <>
+                  A request popup was sent to{' '}
+                  <span className="font-bold text-gray-900">{partner}</span>. When they tap
+                  Accept, your chat opens automatically.
+                </>
+              ) : (
+                <>
+                  <span className="font-bold text-gray-900">{partner}</span> hasn't turned on
+                  notifications yet. Send them your invite link below, or ask them to open the
+                  app.
+                </>
+              )}
+            </p>
+          ) : (
+            <p className="text-center text-sm text-gray-600">
+              Send this invite link to your partner. When they tap Accept, your chat opens
+              automatically.
+            </p>
+          )}
 
           <button
             onClick={shareInvite}
@@ -175,12 +271,10 @@ function Connect() {
             {copied ? 'Invite copied!' : 'Share Invite Link'}
           </button>
 
-          <button
-            onClick={() => setShowPopup(true)}
-            className="mt-3 w-full rounded-full border border-purple-200 bg-purple-50 py-3 text-sm font-medium text-purple-700"
-          >
-            Demo: switch to partner's phone
-          </button>
+          <p className="mt-4 flex items-center justify-center gap-2 text-xs text-gray-500">
+            <span className="w-2 h-2 rounded-full bg-purple-500 animate-pulse" />
+            Waiting for your partner...
+          </p>
 
           <button
             onClick={() => setStatus('input')}

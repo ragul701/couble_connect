@@ -5,6 +5,7 @@ import Connect from './pages/Connect'
 import Chat from './pages/Chat'
 import Invite from './pages/Invite'
 import VerifyOtp from './pages/VerifyOtp'
+import Profile from './pages/Profile'
 
 function App() {
   return (
@@ -16,6 +17,7 @@ function App() {
         <Route path="/connect" element={<Connect />} />
         <Route path="/chat" element={<Chat />} />
         <Route path="/verify-otp" element={<VerifyOtp />} />
+        <Route path="/profile" element={<Profile />} />
       </Routes>
     </BrowserRouter>
   )

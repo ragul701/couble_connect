@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { FiCheckCircle, FiMessageCircle, FiDownload } from 'react-icons/fi'
 import { api } from '../services/api'
@@ -7,12 +7,14 @@ import AuthLayout from '../components/AuthLayout'
 
 export default function Invite() {
   const { token } = useParams()
+  const [params] = useSearchParams()
   const navigate = useNavigate()
   const [invite, setInvite] = useState(null)
   const [error, setError] = useState('')
   const [accepted, setAccepted] = useState(null) // accept pannina apram partner peyar
   const [installEvent, setInstallEvent] = useState(null)
   const [showHint, setShowHint] = useState(false)
+  const autoRan = useRef(false)
 
   useEffect(() => {
     api(`/connect/invite/${token}`)
@@ -59,6 +61,16 @@ export default function Invite() {
       toast.error(err.message)
     }
   }
+
+  // Popup la irundhu Accept / Decline thattina (?a=accept)
+  useEffect(() => {
+    const action = params.get('a')
+    if (!invite || autoRan.current || invite.status !== 'pending') return
+    if (action !== 'accept' && action !== 'decline') return
+    autoRan.current = true
+    respond(action)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invite])
 
   // Accept pannina apram
   if (accepted) {

@@ -12,12 +12,21 @@ import AppLayout from './components/AppLayout'
 import ComingSoon from './components/ComingSoon'
 import Gate from './components/Gate'
 
+// Already login pannirundha, signup / login page kaattaama app-kulla anuppum
+function PublicOnly({ children }) {
+  return localStorage.getItem('cc_token') ? (
+    <Navigate to="/app/profile" replace />
+  ) : (
+    children
+  )
+}
+
 function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<CreateAccount />} />
-        <Route path="/login" element={<Login />} />
+        <Route path="/" element={<PublicOnly><CreateAccount /></PublicOnly>} />
+        <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
         <Route path="/invite/:token" element={<Invite />} />
         <Route path="/verify-otp" element={<VerifyOtp />} />
         <Route path="/chat" element={<Chat />} />

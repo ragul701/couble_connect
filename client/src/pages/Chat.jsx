@@ -118,11 +118,22 @@ function Chat() {
   const avatar = partnerName[0]?.toUpperCase() || '♥'
   const partnerOnline = partner ? onlineIds.includes(partner.id) : false
 
+  const goBack = () => navigate('/app/profile', { replace: true })
+
   const notify = (msg) => {
     setNotice(msg)
     clearTimeout(noticeTimer.current)
     noticeTimer.current = setTimeout(() => setNotice(''), 2500)
   }
+
+  // Page-ae scroll aagi input bar keela pogaama thadukkum
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
 
   // Chat open aagumbodhu: history load + socket connect
   useEffect(() => {
@@ -141,7 +152,7 @@ function Chat() {
 
         socket.on('connect', () => setOffline(false))
         socket.on('connect_error', () => setOffline(true))
-        socket.on('chat:error', () => navigate('/connect'))
+        socket.on('chat:error', () => navigate('/app/profile', { replace: true }))
         socket.on('presence', (ids) => setOnlineIds(ids))
 
         socket.on('typing', ({ userId, isTyping }) => {
@@ -164,7 +175,7 @@ function Chat() {
           .filter((m) => m.from !== myId && m.status !== 'seen')
           .forEach((m) => socket.emit('message:seen', { id: m.id }))
       })
-      .catch(() => navigate('/connect'))
+      .catch(() => navigate('/app/profile', { replace: true }))
 
     return () => {
       active = false
@@ -285,11 +296,6 @@ function Chat() {
     setShowMenu(false)
   }
 
-  const disconnect = () => {
-    setShowMenu(false)
-    if (window.confirm('Leave this chat and go back?')) navigate('/connect')
-  }
-
   const visible = messages.filter(
     (m) =>
       !hidden.includes(m.id) &&
@@ -302,15 +308,15 @@ function Chat() {
 
   if (!loaded) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center bg-[#F4F0FB] text-sm text-purple-700">
+      <div className="fixed inset-0 flex items-center justify-center bg-[#F4F0FB] text-sm text-purple-700">
         Loading chat...
       </div>
     )
   }
 
   return (
-    <div className="min-h-[100dvh] sm:flex sm:items-center sm:justify-center sm:bg-purple-100 sm:p-4">
-      <div className="relative w-full h-[100dvh] sm:h-[min(720px,calc(100vh-2rem))] sm:max-w-sm bg-[#F4F0FB] sm:rounded-[2.5rem] overflow-hidden sm:shadow-2xl flex flex-col">
+    <div className="fixed inset-0 sm:flex sm:items-center sm:justify-center sm:bg-purple-100 sm:p-4">
+      <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#F4F0FB] sm:max-h-[720px] sm:max-w-sm sm:rounded-[2.5rem] sm:shadow-2xl">
 
         {/* Header */}
         {searchOpen ? (
@@ -335,7 +341,8 @@ function Chat() {
         ) : (
           <div className={headerClass}>
             <HeaderGlow />
-            <button onClick={() => navigate('/connect')} className={`relative ${glassBtn}`}>
+
+            <button onClick={goBack} className={`relative ${glassBtn}`}>
               <FiArrowLeft size={20} />
             </button>
 
@@ -394,15 +401,15 @@ function Chat() {
               <button onClick={clearChat} className="w-full text-left px-4 py-3 text-gray-700 hover:bg-purple-50">
                 Clear chat (this phone)
               </button>
-              <button onClick={disconnect} className="w-full text-left px-4 py-3 text-red-500 hover:bg-purple-50">
-                Leave chat
-              </button>
             </div>
           </>
         )}
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2" style={wallpapers[wallpaper].style}>
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 space-y-2"
+          style={wallpapers[wallpaper].style}
+        >
           {showStarred && (
             <button
               onClick={() => setShowStarred(false)}
@@ -501,7 +508,7 @@ function Chat() {
 
         {/* Reply / edit banners */}
         {replyingTo && (
-          <div className="bg-white px-4 pt-2 flex items-center gap-2">
+          <div className="shrink-0 bg-white px-4 pt-2 flex items-center gap-2">
             <div className="flex-1 min-w-0 rounded-lg border-l-4 border-purple-500 bg-purple-50 px-3 py-1.5 text-xs">
               <p className="font-semibold text-purple-700">
                 Replying to {replyingTo.from === myId ? 'yourself' : partnerName}
@@ -513,7 +520,7 @@ function Chat() {
         )}
 
         {editingId && (
-          <div className="bg-white px-4 pt-2 flex items-center gap-2">
+          <div className="shrink-0 bg-white px-4 pt-2 flex items-center gap-2">
             <p className="flex-1 rounded-lg border-l-4 border-purple-500 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700">
               Editing message
             </p>
@@ -523,7 +530,7 @@ function Chat() {
 
         {/* Emoji panel */}
         {showEmoji && (
-          <div className="bg-white border-t border-purple-100 px-3 py-2 grid grid-cols-8 gap-1">
+          <div className="shrink-0 bg-white border-t border-purple-100 px-3 py-2 grid grid-cols-8 gap-1">
             {emojis.map((e) => (
               <button key={e} onClick={() => setText((t) => t + e)} className="text-xl h-9 rounded-lg hover:bg-purple-50">
                 {e}
@@ -534,7 +541,7 @@ function Chat() {
 
         {/* Attachment panel */}
         {showAttach && (
-          <div className="bg-white border-t border-purple-100 px-4 py-4 grid grid-cols-4 gap-3">
+          <div className="shrink-0 bg-white border-t border-purple-100 px-4 py-4 grid grid-cols-4 gap-3">
             {[
               { label: 'Photo', icon: FiImage, color: 'from-[#7B3FF2] to-[#A66CFF]', action: comingSoon },
               { label: 'Camera', icon: FiCamera, color: 'from-pink-500 to-rose-400', action: comingSoon },
@@ -551,8 +558,8 @@ function Chat() {
           </div>
         )}
 
-        {/* Input bar */}
-        <div className="bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 shadow-[0_-4px_16px_rgba(123,63,242,0.08)]">
+        {/* Input bar (eppavum keela fixed) */}
+        <div className="shrink-0 bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 shadow-[0_-4px_16px_rgba(123,63,242,0.08)]">
           <div className="flex-1 flex items-center rounded-full bg-[#F4F0FB] px-3 focus-within:ring-2 focus-within:ring-[#A66CFF]/50">
             <button onClick={() => { setShowEmoji(!showEmoji); setShowAttach(false) }} className="text-gray-500 p-1">
               <FiSmile size={20} />

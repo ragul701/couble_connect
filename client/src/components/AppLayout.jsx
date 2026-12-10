@@ -53,15 +53,18 @@ export default function AppLayout() {
   return (
     <div className="fixed inset-0 sm:flex sm:items-center sm:justify-center sm:bg-purple-100 sm:p-4">
       <div className="relative flex h-full w-full flex-col overflow-hidden bg-white sm:max-h-[720px] sm:max-w-sm sm:rounded-[2.5rem] sm:shadow-2xl">
+        {/* Content mattum scroll aagum, scrollbar theriyaadhu */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <Outlet context={{ connected, partner }} />
         </div>
 
+        {/* Bottom bar eppavum fixed */}
         <nav className="shrink-0 border-t border-gray-200 bg-white px-1 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] shadow-[0_-4px_14px_rgba(0,0,0,0.06)] flex">
           {tabs.map(({ to, label, Icon }) => (
             <NavLink
               key={to}
               to={to}
+              replace
               className={({ isActive }) =>
                 `flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-1 text-[9px] font-semibold transition sm:py-1.5 sm:text-[10px] ${
                   isActive ? 'bg-blue-50 text-blue-800' : 'text-gray-700'

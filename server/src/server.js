@@ -54,7 +54,7 @@ const PORT = process.env.PORT || 5000
 mongoose
   .connect(process.env.MONGO_URI)
   .then(async () => {
-    console.log('MongoDB connected')
+    console.log('MongoDB connected to database:', mongoose.connection.name)
 
     try {
       await User.syncIndexes()

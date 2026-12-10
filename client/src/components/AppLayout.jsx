@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import {
-  FiUser, FiHeart, FiMessageCircle, FiCalendar, FiEdit3, FiImage,
+  FiUser, FiMessageCircle, FiCalendar, FiEdit3, FiImage,
 } from 'react-icons/fi'
 import { api } from '../services/api'
 
 const tabs = [
-  { to: '/app/connect', label: 'Connect', Icon: FiHeart },
   { to: '/app/chat', label: 'Chat', Icon: FiMessageCircle },
   { to: '/app/dates', label: 'Dates', Icon: FiCalendar },
   { to: '/app/notes', label: 'Notes', Icon: FiEdit3 },
@@ -39,13 +38,22 @@ export default function AppLayout() {
     }
   }, [location.pathname, loggedIn])
 
+  // Page-ae scroll aagi bar keela pogaama thadukkum
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
   // Login pannala na, login page ku anuppu
   if (!loggedIn) return <Navigate to="/login" replace />
 
   return (
-    <div className="min-h-[100dvh] sm:flex sm:items-center sm:justify-center sm:bg-purple-100 sm:p-4">
-      <div className="relative w-full h-[100dvh] sm:h-[min(720px,calc(100vh-2rem))] sm:max-w-sm bg-white sm:rounded-[2.5rem] overflow-hidden sm:shadow-2xl flex flex-col">
-        <div className="flex-1 overflow-y-auto">
+    <div className="fixed inset-0 sm:flex sm:items-center sm:justify-center sm:bg-purple-100 sm:p-4">
+      <div className="relative flex h-full w-full flex-col overflow-hidden bg-white sm:max-h-[720px] sm:max-w-sm sm:rounded-[2.5rem] sm:shadow-2xl">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <Outlet context={{ connected, partner }} />
         </div>
 
@@ -60,7 +68,7 @@ export default function AppLayout() {
                 }`
               }
             >
-              <Icon className="h-[17px] w-[17px] sm:h-[19px] sm:w-[19px]" />
+              <Icon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
               <span className="max-w-full truncate">{label}</span>
             </NavLink>
           ))}

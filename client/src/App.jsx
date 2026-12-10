@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { FiCalendar, FiEdit3, FiImage } from 'react-icons/fi'
+import { FiMessageCircle, FiCalendar, FiEdit3, FiImage } from 'react-icons/fi'
 import CreateAccount from './pages/CreateAccount'
 import Login from './pages/Login'
 import Chat from './pages/Chat'
@@ -10,6 +10,7 @@ import Connect from './pages/Connect'
 import Settings from './pages/Settings'
 import AppLayout from './components/AppLayout'
 import ComingSoon from './components/ComingSoon'
+import Gate from './components/Gate'
 
 function App() {
   return (
@@ -27,37 +28,49 @@ function App() {
           <Route path="profile" element={<Profile />} />
           <Route path="connect" element={<Connect />} />
           <Route path="settings" element={<Settings />} />
+
+          {/* Connect aana apram mattum thirakkum */}
+          <Route
+            path="chat"
+            element={<Gate name="Chat" Icon={FiMessageCircle} redirectTo="/chat" />}
+          />
           <Route
             path="dates"
             element={
-              <ComingSoon
-                title="Dates"
-                subtitle="Your special days together"
-                Icon={FiCalendar}
-                text="Anniversary countdown and special days will be here."
-              />
+              <Gate name="Dates" Icon={FiCalendar}>
+                <ComingSoon
+                  title="Dates"
+                  subtitle="Your special days together"
+                  Icon={FiCalendar}
+                  text="Anniversary countdown and special days will be here."
+                />
+              </Gate>
             }
           />
           <Route
             path="notes"
             element={
-              <ComingSoon
-                title="Notes"
-                subtitle="Write together"
-                Icon={FiEdit3}
-                text="Shared notes and your bucket list will be here."
-              />
+              <Gate name="Notes" Icon={FiEdit3}>
+                <ComingSoon
+                  title="Notes"
+                  subtitle="Write together"
+                  Icon={FiEdit3}
+                  text="Shared notes and your bucket list will be here."
+                />
+              </Gate>
             }
           />
           <Route
             path="memories"
             element={
-              <ComingSoon
-                title="Memories"
-                subtitle="Your photo album"
-                Icon={FiImage}
-                text="Photos and videos you keep together will be here."
-              />
+              <Gate name="Memories" Icon={FiImage}>
+                <ComingSoon
+                  title="Memories"
+                  subtitle="Your photo album"
+                  Icon={FiImage}
+                  text="Photos and videos you keep together will be here."
+                />
+              </Gate>
             }
           />
         </Route>

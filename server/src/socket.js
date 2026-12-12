@@ -1,10 +1,17 @@
 import { Server } from 'socket.io'
 import jwt from 'jsonwebtoken'
+import mongoose from 'mongoose'
 import Message from './models/Message.js'
 import { findMyConnection, serialize } from './routes/chat.js'
+import { encryptJson, decryptJson } from './crypto.js'
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export function initSocket(httpServer) {
-  const io = new Server(httpServer, { cors: { origin: true } })
+  const io = new Server(httpServer, {
+    cors: { origin: true },
+    transports: ['websocket', 'polling'],
+  })
 
   // Login token check
   io.use((socket, next) => {
@@ -34,36 +41,66 @@ export function initSocket(httpServer) {
     socket.join(room)
     sendPresence(room)
 
-    // Message anuppu
-    socket.on('message:send', async (data, ack) => {
+    // Message anuppu: udane anuppum, DB save background-la
+    socket.on('message:send', (data, ack) => {
       try {
         const type = data?.type === 'location' ? 'location' : 'text'
-        const text = String(data?.text || '').trim().slice(0, 2000)
-        if (type === 'text' && !text) return
+        const body = { text: '', lat: undefined, lng: undefined, replyText: '' }
 
-        const msg = await Message.create({
+        if (type === 'text') {
+          body.text = String(data?.text || '').trim().slice(0, 2000)
+          if (!body.text) return
+        } else {
+          const lat = Number(data?.lat)
+          const lng = Number(data?.lng)
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
+          body.lat = lat
+          body.lng = lng
+        }
+
+        let replyFrom
+        if (data?.replyTo?.text) {
+          body.replyText = String(data.replyTo.text).slice(0, 200)
+          if (mongoose.isValidObjectId(data.replyTo.from)) replyFrom = data.replyTo.from
+        }
+
+        const msg = new Message({
           connection: conn._id,
           from: socket.userId,
           type,
-          text: type === 'text' ? text : '',
-          lat: data?.lat,
-          lng: data?.lng,
-          replyTo: data?.replyTo?.text
-            ? { text: String(data.replyTo.text).slice(0, 200), from: data.replyTo.from }
-            : undefined,
+          payload: encryptJson(body),
+          replyFrom,
+          createdAt: new Date(),
         })
 
+        // 1. Rendu perukkum udane
         io.to(room).emit('message:new', serialize(msg))
         ack?.({ ok: true })
+
+        // 2. DB-la save (background)
+        msg.save().catch((err) => {
+          console.error('Message save failed:', err.message)
+          socket.emit('chat:notice', 'A message could not be saved')
+        })
       } catch {
         ack?.({ ok: false })
       }
     })
 
-    // Edit, delete, react, seen: ellathukkum ore pattern
+    // Save aagura varaikkum konjam wait pannum (seen / reaction udane vandha)
+    const findMessage = async (id) => {
+      for (let i = 0; i < 4; i++) {
+        const m = await Message.findOne({ _id: id, connection: conn._id })
+        if (m) return m
+        await sleep(400)
+      }
+      return null
+    }
+
+    // Edit, delete, react, seen
     const update = async (id, change) => {
       try {
-        const msg = await Message.findOne({ _id: id, connection: conn._id })
+        const msg = await findMessage(id)
         if (!msg) return
         if (change(msg) === false) return
         await msg.save()
@@ -77,7 +114,9 @@ export function initSocket(httpServer) {
       update(id, (m) => {
         const value = String(text || '').trim().slice(0, 2000)
         if (String(m.from) !== socket.userId || m.deleted || m.type !== 'text' || !value) return false
-        m.text = value
+        const body = decryptJson(m.payload)
+        body.text = value
+        m.payload = encryptJson(body)
         m.edited = true
       })
     )
@@ -86,7 +125,7 @@ export function initSocket(httpServer) {
       update(id, (m) => {
         if (String(m.from) !== socket.userId) return false
         m.deleted = true
-        m.text = ''
+        m.payload = ''
         m.reaction = null
       })
     )

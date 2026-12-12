@@ -2,6 +2,7 @@ import express from 'express'
 import Connection from '../models/Connection.js'
 import Message from '../models/Message.js'
 import auth from '../middleware/auth.js'
+import { decryptJson } from '../crypto.js'
 
 const router = express.Router()
 
@@ -14,22 +15,35 @@ export const findMyConnection = (userId) =>
     .populate('from', 'username gender')
     .populate('to', 'username gender')
 
-export const serialize = (m) => ({
-  id: String(m._id),
-  from: String(m.from),
-  type: m.type,
-  text: m.text,
-  lat: m.lat,
-  lng: m.lng,
-  replyTo: m.replyTo?.text
-    ? { text: m.replyTo.text, from: m.replyTo.from ? String(m.replyTo.from) : null }
-    : null,
-  edited: m.edited,
-  deleted: m.deleted,
-  reaction: m.reaction || null,
-  status: m.status,
-  createdAt: m.createdAt,
-})
+// DB-la encrypted irukkura message-ah, user ku anuppumbodhu mattum padikkum
+export const serialize = (m) => {
+  let body = { text: '', lat: undefined, lng: undefined, replyText: '' }
+
+  if (!m.deleted && m.payload) {
+    try {
+      body = { ...body, ...decryptJson(m.payload) }
+    } catch {
+      body.text = '[message unavailable]'
+    }
+  }
+
+  return {
+    id: String(m._id),
+    from: String(m.from),
+    type: m.type,
+    text: body.text,
+    lat: body.lat,
+    lng: body.lng,
+    replyTo: body.replyText
+      ? { text: body.replyText, from: m.replyFrom ? String(m.replyFrom) : null }
+      : null,
+    edited: m.edited,
+    deleted: m.deleted,
+    reaction: m.reaction || null,
+    status: m.status,
+    createdAt: m.createdAt,
+  }
+}
 
 // Chat open aagumbodhu: partner + pazhaya messages
 router.get('/me', auth, async (req, res) => {
